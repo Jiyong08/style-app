@@ -63,6 +63,9 @@
                 <button class="nav-item" data-tab="compare-tab">
                     <span class="icon">⚔️</span> 작가별 비교
                 </button>
+                <button class="nav-item" data-tab="work-compare-tab">
+                    <span class="icon">⚔️</span> 작품별 비교
+                </button>
             </nav>
             <div class="theme-toggle-container">
                 <button id="theme-toggle-btn">🌓 테마 전환</button>
@@ -425,6 +428,40 @@
                     <div class="compare-chart-area margin-top">
                         <div class="canvas-container" style="height: 500px;">
                             <canvas id="compare-radar-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 탭 6: 작품별 비교 -->
+            <section id="work-compare-tab" class="tab-content">
+                <div class="card">
+                    <h2>작품별 문체 다차원 비교</h2>
+                    <p class="card-subtitle">여러 작품을 선택하고, 비교할 지표를 선택하여 레이더 차트로 문체 분포를 맞춤 비교합니다. <strong style="color: #a78bfa;">* 모든 차트 수치는 전체 소설 내 상대적인 위치(최솟값 5 ~ 최댓값 95 정규화)를 나타내는 상대적 지표입니다.</strong></p>
+                    
+                    <div class="compare-selector-grid grid-2 margin-top">
+                        <!-- 작품 선택 영역 -->
+                        <div class="selection-box">
+                            <h4>1. 비교할 작품 선택 (다중 선택 가능)</h4>
+                            <div class="chip-container" id="compare-work-chips" style="max-height: 250px; overflow-y: auto;">
+                                <!-- JS로 작품 칩 생성 -->
+                            </div>
+                        </div>
+                        
+                        <!-- 지표 선택 영역 -->
+                        <div class="selection-box">
+                            <h4>2. 비교할 문체 항목 선택 (다중 선택 가능)</h4>
+                            <div class="chip-container" id="compare-work-metric-chips">
+                                <!-- JS로 지표 칩 생성 -->
+                            </div>
+                            <p class="hint-text">* 칩을 클릭하여 선택하고, 다시 클릭하여 해제하세요. (선택된 항목들만으로 다각형 레이더 축이 자동 스케일링됩니다.)</p>
+                        </div>
+                    </div>
+
+                    <!-- 비교 차트 캔버스 -->
+                    <div class="compare-chart-area margin-top">
+                        <div class="canvas-container" style="height: 500px;">
+                            <canvas id="compare-work-radar-chart"></canvas>
                         </div>
                     </div>
                 </div>

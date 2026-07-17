@@ -73,6 +73,45 @@ document.addEventListener("DOMContentLoaded", () => {
         document.head.appendChild(styleEl);
     }
 
+    // 차트 데이터 레이블 상시 렌더링 플러그인 정의
+    const customDatalabelsPlugin = {
+        id: 'customDatalabels',
+        afterDatasetsDraw(chart) {
+            const { ctx } = chart;
+            ctx.save();
+            ctx.font = '600 10px "Noto Sans KR", sans-serif';
+            ctx.fillStyle = getChartThemeColors().text;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+
+            chart.data.datasets.forEach((dataset, datasetIndex) => {
+                const meta = chart.getDatasetMeta(datasetIndex);
+                meta.data.forEach((element, index) => {
+                    const dataPoint = dataset.data[index];
+                    if (!dataPoint || dataPoint.label === "328평균") return;
+
+                    let text = dataPoint.label || "";
+                    if (text.startsWith("작품: ")) {
+                        const clean = text.replace("작품: ", "");
+                        const parts = clean.split(" - ");
+                        if (parts.length >= 2) {
+                            text = `${parts[1]}(${parts[0]})`;
+                        }
+                    }
+
+                    const maxLen = 10;
+                    if (text.length > maxLen) {
+                        text = text.substring(0, maxLen) + "..";
+                    }
+
+                    const { x: px, y: py } = element.tooltipPosition();
+                    ctx.fillText(text, px + 8, py);
+                });
+            });
+            ctx.restore();
+        }
+    };
+
     // 1. 상태 변수 및 초기화
     let currentTheme = "dark";
     let activeTab = "dashboard-tab";
@@ -113,6 +152,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // 작가별 다차원 비교용 상태 변수
     let selectedCompareAuthors = []; // 초기 선택값 없음 (사용자가 선택하도록 유도)
     let selectedCompareMetrics = ["평균문장길이_자수", "평균어절길이_글자수", "어휘다양도_TTR", "명사_비율", "동사_비율"]; // 초기 5대 지표
+    
+    // 작품별 다차원 비교용 상태 변수
+    let selectedCompareWorks = [];
+    let selectedCompareWorkMetrics = ["평균문장길이_자수", "평균어절길이_글자수", "어휘다양도_TTR", "명사_비율", "동사_비율"];
     
     // Chart 인스턴스 저장소 (재렌더링 시 기존 차트 destory용)
     const charts = {};
@@ -206,6 +249,14 @@ document.addEventListener("DOMContentLoaded", () => {
             desc: "스웨덴 공학자 Björnsson이 개발한 지식 가독성 수식으로, '평균 문장 길이(단어수) + (4자 이상 긴 단어 비율)'로 산출합니다.",
             purpose: "일반 대독자들이 읽기에 해당 텍스트가 얼마나 읽기 편한지 난이도를 판독합니다.",
             prosCons: "<strong>의미:</strong> 가독성 점수가 20 미만이면 아동용 도서 수준으로 대단히 읽기 쉬우며, 50 이상이면 학술 논문이나 문학적 복잡도가 대단히 높아 고도의 독해력이 필요함을 의미합니다."
+        },
+        {
+            id: "entropy",
+            title: "정보 엔트로피 (Information Entropy)",
+            type: "응용 지표",
+            desc: "텍스트에 사용된 고유 형태소들의 출현 빈도 확률 분포를 기반으로 산출되는 섀넌 엔트로피(Shannon Entropy) 값입니다. 텍스트 내 정보의 예측 불가능성 및 다양성을 수학적으로 대변합니다.",
+            purpose: "작가가 어휘를 얼마나 넓은 분포로 다양하게 활용하는지, 혹은 특정 어휘에 편중되어 글을 쓰는지를 분석해 어휘의 다채로움과 정보 밀도를 객관적으로 판별합니다.",
+            prosCons: "<strong>개념 및 계산 방법:</strong> 고유 형태소 $i$의 출현 확률을 $P(x_i)$라 할 때, 정보 엔트로피 $H(X)$는 $-\\sum P(x_i) \\log_2 P(x_i)$로 계산됩니다. 단어 종류가 많고 고르게 출현할수록 엔트로피 값이 높아집니다.<br><strong>분석 결과의 의미:</strong> 엔트로피가 높을수록 반복적인 단어 사용이 적고 어휘 사용의 정보 밀도와 다양성이 큼을 의미합니다. 반대로 엔트로피가 낮으면 특정 단어나 표현이 자주 반복되어 정보가 편중되어 있음을 나타냅니다.<br><strong>해석 방법:</strong> 문장이 길어지거나 다양한 어휘군을 골고루 사용할수록 엔트로피 값이 증가하는 경향을 보이므로, 가독성 지표(LIX) 등과 복합적으로 비교하여 문장의 문체적 밀도와 복잡성을 종합 해석하는 데 유용합니다."
         }
     ];
 
@@ -259,6 +310,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // 비교 탭 엘리먼트
     const compareAuthorChipsContainer = document.getElementById("compare-author-chips");
     const compareMetricChipsContainer = document.getElementById("compare-metric-chips");
+    
+    // 작품 비교 탭 엘리먼트
+    const compareWorkChipsContainer = document.getElementById("compare-work-chips");
+    const compareWorkMetricChipsContainer = document.getElementById("compare-work-metric-chips");
 
     // 4. 탭 전환 처리
     navItems.forEach(item => {
@@ -737,6 +792,8 @@ document.addEventListener("DOMContentLoaded", () => {
             triggerAuthorDetailUpdate();
         } else if (tabId === "compare-tab") {
             renderCompareRadarChart();
+        } else if (tabId === "work-compare-tab") {
+            renderCompareWorkRadarChart();
         }
     }
 
@@ -819,13 +876,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 datasets: [{
                     label: '작가별 문체 분포',
                     data: scatterData,
-                    backgroundColor: colors.accent,
+                    backgroundColor: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? "#39ff14" : colors.accent;
+                    },
                     borderColor: '#ffffff',
                     borderWidth: 1,
-                    pointRadius: 6,
-                    pointHoverRadius: 8
+                    pointRadius: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? 9 : 6;
+                    },
+                    pointHoverRadius: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? 12 : 8;
+                    }
                 }]
             },
+            plugins: [customDatalabelsPlugin],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -878,13 +948,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 datasets: [{
                     label: '문장 자수 vs 어절 글자수',
                     data: scatterData,
-                    backgroundColor: '#3b82f6',
+                    backgroundColor: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? "#39ff14" : "#3b82f6";
+                    },
                     borderColor: '#ffffff',
                     borderWidth: 1,
-                    pointRadius: 6,
-                    pointHoverRadius: 9
+                    pointRadius: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? 9 : 6;
+                    },
+                    pointHoverRadius: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? 12 : 9;
+                    }
                 }]
             },
+            plugins: [customDatalabelsPlugin],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -999,13 +1082,26 @@ document.addEventListener("DOMContentLoaded", () => {
                 datasets: [{
                     label: '가독성 vs 정보 엔트로피',
                     data: scatterData,
-                    backgroundColor: '#ec4899',
+                    backgroundColor: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? "#39ff14" : "#ec4899";
+                    },
                     borderColor: '#ffffff',
                     borderWidth: 1,
-                    pointRadius: 6,
-                    pointHoverRadius: 9
+                    pointRadius: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? 9 : 6;
+                    },
+                    pointHoverRadius: (context) => {
+                        const idx = context.dataIndex;
+                        const item = context.dataset.data[idx];
+                        return (item && item.label === "328평균") ? 12 : 9;
+                    }
                 }]
             },
+            plugins: [customDatalabelsPlugin],
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
@@ -1327,6 +1423,165 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // --- (5.2) 작품별 다차원 비교 탭 작동 및 동적 레이더 차트 렌더링 ---
+    function initCompareWorkTabSelectors() {
+        if (!compareWorkChipsContainer || !compareWorkMetricChipsContainer) return;
+        compareWorkChipsContainer.innerHTML = "";
+        compareWorkMetricChipsContainer.innerHTML = "";
+
+        // 작품 칩 렌더링
+        ALL_WORKS.forEach(work => {
+            const workKey = `${work["제목"]}(${work["작가"]})`;
+            const chip = document.createElement("div");
+            chip.className = `chip ${selectedCompareWorks.includes(workKey) ? 'active' : ''}`;
+            chip.innerText = workKey;
+            chip.addEventListener("click", () => {
+                if (selectedCompareWorks.includes(workKey)) {
+                    selectedCompareWorks = selectedCompareWorks.filter(w => w !== workKey);
+                    chip.classList.remove("active");
+                } else {
+                    selectedCompareWorks.push(workKey);
+                    chip.classList.add("active");
+                }
+                renderCompareWorkRadarChart();
+            });
+            compareWorkChipsContainer.appendChild(chip);
+        });
+
+        // 지표 칩 렌더링
+        COMPARE_METRIC_METADATA.forEach(metric => {
+            const chip = document.createElement("div");
+            chip.className = `chip ${selectedCompareWorkMetrics.includes(metric.key) ? 'active' : ''}`;
+            chip.innerText = metric.label;
+            chip.addEventListener("click", () => {
+                if (selectedCompareWorkMetrics.includes(metric.key)) {
+                    selectedCompareWorkMetrics = selectedCompareWorkMetrics.filter(m => m !== metric.key);
+                    chip.classList.remove("active");
+                } else {
+                    selectedCompareWorkMetrics.push(metric.key);
+                    chip.classList.add("active");
+                }
+                renderCompareWorkRadarChart();
+            });
+            compareWorkMetricChipsContainer.appendChild(chip);
+        });
+    }
+
+    function renderCompareWorkRadarChart() {
+        const canvas = document.getElementById("compare-work-radar-chart");
+        if (!canvas) return;
+        const ctx = canvas.getContext("2d");
+        if (charts["compareWorkRadar"]) charts["compareWorkRadar"].destroy();
+
+        const colors = getChartThemeColors();
+
+        // 1. 선택 데이터 무결성 검증
+        if (selectedCompareWorks.length === 0 || selectedCompareWorkMetrics.length === 0) {
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            return;
+        }
+
+        // 2. 축 라벨 설정 (선택된 지표들의 라벨 목록)
+        const metricLabels = selectedCompareWorkMetrics.map(key => {
+            const meta = COMPARE_METRIC_METADATA.find(m => m.key === key);
+            return meta ? meta.label : key;
+        });
+
+        // 3. 각 작품별 지표 표준화 데이터셋 매핑
+        const datasets = selectedCompareWorks.map((workKey, idx) => {
+            const rIdx = workKey.lastIndexOf("(");
+            const title = workKey.substring(0, rIdx);
+            const author = workKey.substring(rIdx + 1, workKey.length - 1);
+
+            const workRow = ALL_WORKS.find(w => w["제목"] === title && w["작가"] === author) || {};
+
+            const scaledData = selectedCompareWorkMetrics.map(key => {
+                const value = workRow[key] || 0.0;
+                const limits = LIMITS_328[key] || { min: 0.0, max: 1.0 };
+                const minVal = limits.min;
+                const maxVal = limits.max;
+                
+                const minPercent = 5;
+                const maxPercent = 95;
+                
+                let scaledValue = minPercent;
+                if (maxVal > minVal && value > 0) {
+                    scaledValue = minPercent + ((value - minVal) / (maxVal - minVal)) * (maxPercent - minPercent);
+                }
+                return Math.max(5, Math.min(95, scaledValue));
+            });
+
+            const strokeColor = colors.palette[idx % colors.palette.length];
+            return {
+                label: workKey,
+                data: scaledData,
+                backgroundColor: strokeColor + "15",
+                borderColor: strokeColor,
+                borderWidth: 2,
+                pointBackgroundColor: strokeColor,
+                pointRadius: 4
+            };
+        });
+
+        charts["compareWorkRadar"] = new Chart(ctx, {
+            type: 'radar',
+            data: {
+                labels: metricLabels,
+                datasets: datasets
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    r: {
+                        grid: { color: colors.grid },
+                        angleLines: { color: colors.grid },
+                        ticks: { 
+                            display: true,
+                            color: colors.text, 
+                            backdropColor: 'transparent',
+                            font: { size: 10 },
+                            stepSize: 20
+                        },
+                        pointLabels: { 
+                            color: colors.text, 
+                            font: { size: 12, weight: 'bold' } 
+                        },
+                        min: 0,
+                        max: 100
+                    }
+                },
+                plugins: {
+                    legend: { 
+                        position: 'top',
+                        labels: { color: colors.text, font: { size: 13, weight: 'bold' } } 
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: (context) => {
+                                const workKey = context.dataset.label;
+                                const metricKey = selectedCompareWorkMetrics[context.dataIndex];
+                                
+                                const rIdx = workKey.lastIndexOf("(");
+                                const title = workKey.substring(0, rIdx);
+                                const author = workKey.substring(rIdx + 1, workKey.length - 1);
+                                
+                                const workRow = ALL_WORKS.find(w => w["제목"] === title && w["작가"] === author) || {};
+                                const originalValue = workRow[metricKey];
+                                
+                                const originalStr = typeof originalValue === "number" ? 
+                                    (originalValue < 1.0 ? originalValue.toFixed(3) : originalValue.toFixed(1)) : 
+                                    originalValue;
+                                
+                                return `${workKey}: ${originalStr} (상대적 백분율: ${context.raw.toFixed(1)}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     authorSelect.addEventListener("change", triggerAuthorDetailUpdate);
 
     // 10. 초기 데이터 주입 및 가동
@@ -1367,6 +1622,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         // 작가별 다차원 비교 탭 칩 빌드 및 정렬 바인딩
         initCompareTabSelectors();
+        initCompareWorkTabSelectors();
         
         handleTabActivation(activeTab);
     }

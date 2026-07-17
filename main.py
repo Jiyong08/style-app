@@ -441,7 +441,7 @@ def analyze_single_file(kiwi, file_path, enabled_metrics):
         ending_morphs = {}
         for morph_key, freq in morpheme_frequencies.items():
             if '/' in morph_key:
-                form, tag = morph_key.split('/')
+                form, tag = morph_key.rsplit('/', 1)
                 if tag == 'EF':
                     ending_morphs[form] = freq
         result["ending_morphemes"] = ending_morphs
@@ -452,7 +452,7 @@ def analyze_single_file(kiwi, file_path, enabled_metrics):
         return result
     except Exception as e:
         print(f"파일 분석 중 예외 발생: {e}")
-        return None
+        raise RuntimeError(f"파일 '{os.path.basename(file_path)}' 분석 중 오류가 발생했습니다: {e}")
 
 # 나만의 분석 그룹 데이터 병합
 def merge_analysis_results(works_results, author_name="미상"):
@@ -555,12 +555,14 @@ class SDGsStyleApp:
         main_container.pack(fill="both", expand=True, padx=20, pady=(0, 15))
         
         # 좌측 열 (파일 관리 및 트리뷰)
-        left_panel = tk.Frame(main_container, bg=self.bg_dark)
+        left_panel = tk.Frame(main_container, bg=self.bg_dark, width=710)
         left_panel.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        left_panel.pack_propagate(False)
         
         # 우측 열 (설정 및 실행 제어)
-        right_panel = tk.Frame(main_container, bg=self.bg_dark)
+        right_panel = tk.Frame(main_container, bg=self.bg_dark, width=570)
         right_panel.pack(side="right", fill="both", padx=(10, 0))
+        right_panel.pack_propagate(False)
         
         # 1. 파일 선택 및 목록 패널 (좌측 패널에 부착)
         file_frame = tk.LabelFrame(left_panel, text=" 1. 분석 대상 파일 및 메타정보 설정 ", 
@@ -571,19 +573,17 @@ class SDGsStyleApp:
         left_sub = tk.Frame(file_frame, bg=self.bg_panel)
         left_sub.pack(side="left", fill="both", expand=True, padx=10, pady=10)
         
-        cols = ("file_name", "author", "title", "year", "group")
+        cols = ("file_name", "author", "title", "year")
         self.tree = ttk.Treeview(left_sub, columns=cols, show="headings", height=22)
         self.tree.heading("file_name", text="파일명")
         self.tree.heading("author", text="작가명")
         self.tree.heading("title", text="작품명")
         self.tree.heading("year", text="연도")
-        self.tree.heading("group", text="비교 그룹")
         
-        self.tree.column("file_name", width=350, anchor="w")
-        self.tree.column("author", width=130, anchor="center")
-        self.tree.column("title", width=200, anchor="w")
-        self.tree.column("year", width=90, anchor="center")
-        self.tree.column("group", width=120, anchor="center")
+        self.tree.column("file_name", width=310, anchor="w")
+        self.tree.column("author", width=85, anchor="center")
+        self.tree.column("title", width=130, anchor="w")
+        self.tree.column("year", width=60, anchor="center")
         
         # 스크롤바 장착
         scrollbar = ttk.Scrollbar(left_sub, orient="vertical", command=self.tree.yview)
@@ -631,11 +631,7 @@ class SDGsStyleApp:
         self.edit_year = tk.Entry(edit_grid, bg="#181825", fg=self.fg_white, font=("Noto Sans KR", 9), width=15, bd=1, relief="solid")
         self.edit_year.grid(row=2, column=1, sticky="w", padx=5, pady=2)
         
-        # 그룹
-        tk.Label(edit_grid, text="그 룹:", font=("Noto Sans KR", 9), fg=self.fg_white, bg=self.bg_panel).grid(row=3, column=0, sticky="w", pady=2)
-        self.edit_group = ttk.Combobox(edit_grid, values=["그룹 A", "그룹 B"], state="readonly", font=("Noto Sans KR", 9), width=13)
-        self.edit_group.grid(row=3, column=1, sticky="w", padx=5, pady=2)
-        self.edit_group.set("그룹 A")
+        # 그룹 설정 제거됨
         
         # 적용 버튼
         apply_btn = tk.Button(right_sub, text="선택 항목 정보 적용", command=self.apply_metadata_changes, 
@@ -658,9 +654,18 @@ class SDGsStyleApp:
         self.dict_entry.bind("<FocusIn>", self.clear_placeholder)
         
         # 3. 작가명 입력 패널 (우측 패널에 부착)
-        author_frame = tk.LabelFrame(right_panel, text=" 3. 결과에 표시할 작가명(그룹명) 정의 ", 
+        author_frame = tk.LabelFrame(right_panel, text=" 3. 결과에 표시할 그룹명 정의 ", 
                                      font=("Noto Sans KR", 10, "bold"), fg=self.fg_white, bg=self.bg_panel, bd=1, relief="solid")
         author_frame.pack(fill="x", pady=(0, 10))
+        
+        # 작가명(그룹명) 정의 활성화 체크박스 추가
+        self.use_group_var = tk.BooleanVar(value=False)
+        self.use_group_check = tk.Checkbutton(author_frame, text="그룹명 일괄 지정 및 그룹 분석 활성화", 
+                                              variable=self.use_group_var, bg=self.bg_panel, fg=self.fg_white, 
+                                              selectcolor=self.bg_dark, font=("Noto Sans KR", 9), 
+                                              activebackground=self.bg_panel, activeforeground=self.fg_white,
+                                              command=self.toggle_author_entry)
+        self.use_group_check.pack(anchor="w", padx=10, pady=(5, 2))
         
         author_label = tk.Label(author_frame, text="작가명(그룹명)을 입력하세요 (비워둘 시 '미상'으로 처리):", 
                                  font=("Noto Sans KR", 9), fg=self.fg_white, bg=self.bg_panel)
@@ -670,6 +675,7 @@ class SDGsStyleApp:
                                      font=("Noto Sans KR", 9), bd=1, relief="solid")
         self.author_entry.pack(fill="x", padx=10, pady=(0, 10))
         self.author_entry.insert(0, "나의 분석 그룹")
+        self.author_entry.config(state="disabled") # 기본 비활성화
         
         # 기존 작가 비교 포함 체크박스
         self.include_samples_var = tk.BooleanVar(value=False)
@@ -826,7 +832,7 @@ class SDGsStyleApp:
                 }
                 
                 # 트리뷰 삽입
-                self.tree.insert("", "end", iid=f, values=(file_name, default_author, title, year, group))
+                self.tree.insert("", "end", iid=f, values=(file_name, default_author, title, year))
                 
     def delete_files(self):
         selected_items = self.tree.selection()
@@ -853,7 +859,6 @@ class SDGsStyleApp:
             self.edit_title.insert(0, meta.get("title", ""))
             self.edit_year.delete(0, tk.END)
             self.edit_year.insert(0, meta.get("year", "미상"))
-            self.edit_group.set(meta.get("group", "그룹 A"))
             
     def apply_metadata_changes(self):
         sel = self.tree.selection()
@@ -864,7 +869,7 @@ class SDGsStyleApp:
         author = self.edit_author.get().strip() or "미상"
         title = self.edit_title.get().strip() or "미상"
         year = self.edit_year.get().strip() or "미상"
-        group = self.edit_group.get()
+        group = "그룹 A"
         
         for path in sel:
             self.file_metadata[path] = {
@@ -873,10 +878,22 @@ class SDGsStyleApp:
                 "year": year,
                 "group": group
             }
-            self.tree.item(path, values=(os.path.basename(path), author, title, year, group))
+            self.tree.item(path, values=(os.path.basename(path), author, title, year))
         messagebox.showinfo("성공", "선택한 작품의 메타정보가 성공적으로 변경되었습니다.")
+        
+    def toggle_author_entry(self):
+        if self.use_group_var.get():
+            self.author_entry.config(state="normal")
+        else:
+            self.author_entry.config(state="disabled")
             
     def run_analysis(self):
+        try:
+            self._run_analysis_impl()
+        except Exception as e:
+            messagebox.showerror("오류", f"분석 실행 중 실패가 발생했습니다:\n{e}")
+
+    def _run_analysis_impl(self):
         if not self.file_paths and not self.loaded_past_results:
             messagebox.showwarning("경고", "분석할 파일이나 비교할 과거 분석 결과가 선택되지 않았습니다. 파일 추가 혹은 과거 결과 가져오기를 수행해 주세요.")
             return
@@ -951,26 +968,47 @@ class SDGsStyleApp:
         virtual_authors = []
         
         if works_results:
-            group_a_works = [w for w in works_results if w["group"] == "그룹 A"]
-            group_b_works = [w for w in works_results if w["group"] == "그룹 B"]
-            
-            # 3-1. 그룹 A 병합 레코드 생성 (기존 user_author_name 역할을 대체 혹은 그룹화)
-            if group_a_works:
-                g_a_name = f"그룹 A ({user_author_name})" if len(group_b_works) > 0 else user_author_name
-                basic_a, modern_a = merge_analysis_results(group_a_works, g_a_name)
-                virtual_authors.append((basic_a, modern_a, group_a_works))
+            if self.use_group_var.get():
+                group_a_works = [w for w in works_results if w["group"] == "그룹 A"]
+                group_b_works = [w for w in works_results if w["group"] == "그룹 B"]
                 
-            # 3-2. 그룹 B 병합 레코드 생성 (그룹 대 그룹 비교 활성화 시)
-            if group_b_works:
-                g_b_name = "그룹 B (비교군)"
-                basic_b, modern_b = merge_analysis_results(group_b_works, g_b_name)
-                virtual_authors.append((basic_b, modern_b, group_b_works))
+                # 3-1. 그룹 A 병합 레코드 생성 (기존 user_author_name 역할을 대체 혹은 그룹화)
+                if group_a_works:
+                    g_a_name = f"그룹 A ({user_author_name})" if len(group_b_works) > 0 else user_author_name
+                    basic_a, modern_a = merge_analysis_results(group_a_works, g_a_name)
+                    virtual_authors.append((basic_a, modern_a, group_a_works))
+                    
+                # 3-2. 그룹 B 병합 레코드 생성 (그룹 대 그룹 비교 활성화 시)
+                if group_b_works:
+                    g_b_name = "그룹 B (비교군)"
+                    basic_b, modern_b = merge_analysis_results(group_b_works, g_b_name)
+                    virtual_authors.append((basic_b, modern_b, group_b_works))
+                    
+                # 3-3. 개별 작품별 비교 레코드 생성 (작품별 세분화)
+                for w in works_results:
+                    work_virtual_name = f"작품: {w['author']} - {w['title']}"
+                    basic_w, modern_w = merge_analysis_results([w], work_virtual_name)
+                    virtual_authors.append((basic_w, modern_w, [w]))
+            else:
+                # 일괄 그룹 지정 체크박스를 선택하지 않았을 때 (기본값)
+                # 작가명이 '미상'인 경우에는 연번 처리하고, 동일 작가명은 평균치를 등록
+                misang_counter = 1
+                for w in works_results:
+                    author_stripped = w["author"].strip()
+                    if not author_stripped or author_stripped == "미상":
+                        w["author"] = f"미상{misang_counter}"
+                        misang_counter += 1
                 
-            # 3-3. 개별 작품별 비교 레코드 생성 (작품별 세분화)
-            for w in works_results:
-                work_virtual_name = f"작품: {w['author']} - {w['title']}"
-                basic_w, modern_w = merge_analysis_results([w], work_virtual_name)
-                virtual_authors.append((basic_w, modern_w, [w]))
+                author_groups = {}
+                for w in works_results:
+                    auth = w["author"]
+                    if auth not in author_groups:
+                        author_groups[auth] = []
+                    author_groups[auth].append(w)
+                
+                for auth, w_list in author_groups.items():
+                    basic_w, modern_w = merge_analysis_results(w_list, auth)
+                    virtual_authors.append((basic_w, modern_w, w_list))
             
         # 기존 작가 비교 포함 선택 여부
         include_samples = self.include_samples_var.get()
@@ -1196,60 +1234,185 @@ class SDGsStyleApp:
                 print(f"결과 자동 저장 중 실패: {save_err}")
         
         # 5.5 과거 분석 결과(비교군) 데이터셋 병합
+        # 5.5 과거 분석 결과(비교군) 데이터셋 병합
+        past_groups = {}
         for past in self.loaded_past_results:
             p_data = past["data"]
-            p_author = p_data["author"]
+            p_author = p_data.get("author") or "미상"
+            if p_author not in past_groups:
+                past_groups[p_author] = []
+            past_groups[p_author].append(p_data)
             
-            # AUTHOR_DETAILS 병합
-            author_details[p_author] = {
-                "basic": p_data["basic_record"],
-                "modern": p_data["modern_record"],
-                "works": p_data.get("works", [])
+        for p_author, p_list in past_groups.items():
+            merged_works = []
+            for p_data in p_list:
+                merged_works.extend(p_data.get("works") or [])
+                
+            basic_keys = [
+                "평균문장길이_자수", "평균어절길이_글자수", "어휘다양도_TTR",
+                "명사형종결_비율", "계사형종결_비율", "동사형종결_비율",
+                "명사_비율", "동사_비율", "형용사_비율", "조사_비율", "어미_비율",
+                "일반명사_비율", "의존명사_비율", "일반동사_비율", "보조동사_비율", "일반형용사_비율",
+                "관형사형어미_비율", "명사형어미_비율"
+            ]
+            
+            total_works = 0
+            for p_data in p_list:
+                b_rec = p_data.get("basic_record") or {}
+                b_meta = b_rec.get("metadata") or {}
+                if isinstance(b_meta, dict):
+                    total_works += b_meta.get("total_works", 1)
+                else:
+                    total_works += 1
+                    
+            avg_basic = {}
+            for key in basic_keys:
+                vals = []
+                for p_data in p_list:
+                    b_rec = p_data.get("basic_record") or {}
+                    val = None
+                    if key in b_rec:
+                        val = b_rec[key]
+                    else:
+                        if key == "평균문장길이_자수":
+                            val = b_rec.get("sentence_statistics", {}).get("sentence_char_stats", {}).get("mean")
+                        elif key == "평균어절길이_글자수":
+                            val = b_rec.get("pos_ratios", {}).get("avg_word_len")
+                        elif key == "어휘다양도_TTR":
+                            val = b_rec.get("lexical_statistics", {}).get("average_ttr")
+                        elif key == "명사형종결_비율":
+                            val = b_rec.get("sentence_ending_statistics", {}).get("noun_style_ratio")
+                        elif key == "계사형종결_비율":
+                            val = b_rec.get("sentence_ending_statistics", {}).get("copula_style_ratio")
+                        elif key == "동사형종결_비율":
+                            val = b_rec.get("sentence_ending_statistics", {}).get("verb_style_ratio")
+                        elif key in ["명사_비율", "동사_비율", "형용사_비율", "조사_비율", "어미_비율", "일반명사_비율"]:
+                            pos_key = "nouns_ratio" if key in ["명사_비율", "일반명사_비율"] else \
+                                      "verbs_ratio" if key == "동사_비율" else \
+                                      "adjectives_ratio" if key == "형용사_비율" else \
+                                      "particles_ratio" if key == "조사_비율" else \
+                                      "endings_ratio"
+                            val = b_rec.get("pos_ratios", {}).get(pos_key)
+                    if val is not None:
+                        vals.append(float(val))
+                avg_basic[key] = sum(vals) / len(vals) if vals else 0.0
+                
+            modern_keys = [
+                "의미흐름_유사도", "개념유사도_평균", "당혹도_PPL",
+                "버스트성_어절", "버스트성_글자", "네트워크밀도",
+                "정보엔트로피", "가독성_LIX"
+            ]
+            avg_modern = {}
+            for key in modern_keys:
+                vals = []
+                for p_data in p_list:
+                    m_rec = p_data.get("modern_record") or {}
+                    if key in m_rec and m_rec[key] is not None:
+                        vals.append(float(m_rec[key]))
+                avg_modern[key] = sum(vals) / len(vals) if vals else 0.0
+                
+            merged_endings = {}
+            for p_data in p_list:
+                b_rec = p_data.get("basic_record") or {}
+                spec_stats = b_rec.get("specialized_statistics") or {}
+                w_endings = spec_stats.get("ending_morphemes") or {}
+                if not w_endings:
+                    w_endings = b_rec.get("ending_morphemes") or {}
+                if isinstance(w_endings, dict):
+                    for morph, freq in w_endings.items():
+                        merged_endings[morph] = merged_endings.get(morph, 0) + freq
+            sorted_endings = dict(sorted(merged_endings.items(), key=lambda x: x[1], reverse=True)[:8])
+            
+            p_basic_profile = {
+                "metadata": {
+                    "file_name": "past_merged",
+                    "author": p_author,
+                    "title": "과거 비교군",
+                    "year": "미상",
+                    "total_works": total_works
+                },
+                "sentence_statistics": {
+                    "sentence_char_stats": {
+                        "mean": avg_basic["평균문장길이_자수"]
+                    }
+                },
+                "sentence_ending_statistics": {
+                    "noun_style_ratio": avg_basic["명사형종결_비율"],
+                    "copula_style_ratio": avg_basic["계사형종결_비율"],
+                    "verb_style_ratio": avg_basic["동사형종결_비율"],
+                    "other_style_ratio": 0.0
+                },
+                "lexical_statistics": {
+                    "average_ttr": avg_basic["어휘다양도_TTR"]
+                },
+                "pos_ratios": {
+                    "nouns_ratio": avg_basic["명사_비율"],
+                    "verbs_ratio": avg_basic["동사_비율"],
+                    "adjectives_ratio": avg_basic["형용사_비율"],
+                    "particles_ratio": avg_basic["조사_비율"],
+                    "endings_ratio": avg_basic["어미_비율"],
+                    "modifiers_ratio": 0.0
+                },
+                "specialized_statistics": {
+                    "ending_morphemes": sorted_endings
+                }
             }
             
-            b_rec = p_data["basic_record"]
-            m_rec = p_data["modern_record"]
+            p_modern_profile = {
+                "의미흐름_유사도": avg_modern["의미흐름_유사도"],
+                "개념유사도_평균": avg_modern["개념유사도_평균"],
+                "당혹도_PPL": avg_modern["당혹도_PPL"],
+                "버스트성_어절": avg_modern["버스트성_어절"],
+                "버스트성_글자": avg_modern["버스트성_글자"],
+                "네트워크밀도": avg_modern["네트워크밀도"],
+                "네트워크군집도": 0.0,
+                "네트워크이행성": 0.0,
+                "정보엔트로피": avg_modern["정보엔트로피"],
+                "가독성_LIX": avg_modern["가독성_LIX"]
+            }
             
-            # 대시보드 테이블 노출용 포맷 매핑
+            author_details[p_author] = {
+                "basic": p_basic_profile,
+                "modern": p_modern_profile,
+                "works": merged_works
+            }
+            
             p_basic_rec = {
                 "작가": p_author,
-                "작품수": b_rec.get("metadata", {}).get("total_works", 1),
-                "평균문장길이_자수": b_rec.get("sentence_statistics", {}).get("sentence_char_stats", {}).get("mean", 0.0),
-                "평균어절길이_글자수": b_rec.get("pos_ratios", {}).get("avg_word_len", 3.0),
-                "어휘다양도_TTR": b_rec.get("lexical_statistics", {}).get("average_ttr", 0.0),
-                "명사형종결_비율": b_rec.get("sentence_ending_statistics", {}).get("noun_style_ratio", 0.0),
-                "계사형종결_비율": b_rec.get("sentence_ending_statistics", {}).get("copula_style_ratio", 0.0),
-                "동사형종결_비율": b_rec.get("sentence_ending_statistics", {}).get("verb_style_ratio", 0.0),
+                "작품수": total_works,
+                "평균문장길이_자수": avg_basic["평균문장길이_자수"],
+                "평균어절길이_글자수": avg_basic["평균어절길이_글자수"],
+                "어휘다양도_TTR": avg_basic["어휘다양도_TTR"],
+                "명사형종결_비율": avg_basic["명사형종결_비율"],
+                "계사형종결_비율": avg_basic["계사형종결_비율"],
+                "동사형종결_비율": avg_basic["동사형종결_비율"],
                 
-                "명사_비율": b_rec.get("pos_ratios", {}).get("nouns_ratio", 0.0),
-                "동사_비율": b_rec.get("pos_ratios", {}).get("verbs_ratio", 0.0),
-                "형용사_비율": b_rec.get("pos_ratios", {}).get("adjectives_ratio", 0.0),
-                "조사_비율": b_rec.get("pos_ratios", {}).get("particles_ratio", 0.0),
-                "어미_비율": b_rec.get("pos_ratios", {}).get("endings_ratio", 0.0),
-                "일반명사_비율": b_rec.get("pos_ratios", {}).get("nouns_ratio", 0.0),
+                "명사_비율": avg_basic["명사_비율"],
+                "동사_비율": avg_basic["동사_비율"],
+                "형용사_비율": avg_basic["형용사_비율"],
+                "조사_비율": avg_basic["조사_비율"],
+                "어미_비율": avg_basic["어미_비율"],
+                "일반명사_비율": avg_basic["일반명사_비율"],
                 "의존명사_비율": 0.0,
                 "일반동사_비율": 0.0,
-                "보조동사_비율": 0.0,
-                "일반형용사_비율": 0.0,
-                "관형사형어미_비율": 0.0,
-                "명사형어미_비율": 0.0
-            }
-            if "평균문장길이_자수" in b_rec:
-                p_basic_rec.update(b_rec)
-                
-            p_modern_rec = {
-                "작가": p_author,
-                "의미흐름_유사도": m_rec.get("의미흐름_유사도", 0.0),
-                "개념유사도_평균": m_rec.get("개념유사도_평균", 0.0),
-                "당혹도_PPL": m_rec.get("당혹도_PPL", 0.0),
-                "버스트성_어절": m_rec.get("버스트성_어절", 0.0),
-                "버스트성_글자": m_rec.get("버스트성_글자", 0.0),
-                "네트워크밀도": m_rec.get("네트워크밀도", 0.0),
-                "정보엔트로피": m_rec.get("정보엔트로피", 0.0),
-                "가독성_LIX": m_rec.get("가독성_LIX", 0.0)
+                "보조동사_비율": avg_basic["보조동사_비율"],
+                "일반형용사_비율": avg_basic["일반형용사_비율"],
+                "관형사형어미_비율": avg_basic["관형사형어미_비율"],
+                "명사형어미_비율": avg_basic["명사형어미_비율"]
             }
             
-            # 중복 체크 후 추가
+            p_modern_rec = {
+                "작가": p_author,
+                "의미흐름_유사도": avg_modern["의미흐름_유사도"],
+                "개념유사도_평균": avg_modern["개념유사도_평균"],
+                "당혹도_PPL": avg_modern["당혹도_PPL"],
+                "버스트성_어절": avg_modern["버스트성_어절"],
+                "버스트성_글자": avg_modern["버스트성_글자"],
+                "네트워크밀도": avg_modern["네트워크밀도"],
+                "정보엔트로피": avg_modern["정보엔트로피"],
+                "가독성_LIX": avg_modern["가독성_LIX"]
+            }
+            
             if not any(r["작가"] == p_author for r in basic_metrics):
                 basic_metrics.append(p_basic_rec)
             if not any(r["작가"] == p_author for r in modern_metrics):
